@@ -1,0 +1,498 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared Helper Primitives ----
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+    function isSignedIn() { return request.auth != null; }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    function isNonEmptyStr(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+    function isNonNegNum(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+    function isValidTime(val) {
+      return val is timestamp && val <= request.time;
+    }
+    function isVerifiedEmail() {
+      return isSignedIn() &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        request.auth.token.email_verified == true;
+    }
+    function userEmailLower() {
+      return request.auth.token.email.lower();
+    }
+    function isBoundedStrList(val, maxLen) {
+      return val is list && val.size() <= maxLen && (val.size() == 0 || val[0] is string);
+    }
+    function farmData(farmId) {
+      return get(/databases/$(database)/documents/farms/$(farmId)).data;
+    }
+    function isFarmOwner(farmId) {
+      return isSignedIn() && farmData(farmId).ownerUid == request.auth.uid;
+    }
+    function isFarmMember(farmId) {
+      return isSignedIn() && request.auth.uid in farmData(farmId).memberUids;
+    }
+
+    // ---- Validation Blueprints ----
+    function isValidFarm(data) {
+      return isNonEmptyStr(data.name, 80) &&
+        isNonEmptyStr(data.ownerUid, 128) &&
+        isNonEmptyStr(data.ownerEmail, 120) &&
+        isNonEmptyStr(data.ownerName, 80) &&
+        isBoundedStrList(data.managerEmails, 10) &&
+        isBoundedStrList(data.managerUids, 10) &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 12 &&
+        data.memberUids[0] is string &&
+        data.ownerUid in data.memberUids &&
+        data.currency == 'INR' &&
+        data.defaultLanguage in ['en', 'ml'] &&
+        isNonNegNum(data.lowStockThreshold) &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidPlot(data) {
+      return isNonEmptyStr(data.ownerUid, 128) &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 12 &&
+        data.ownerUid in data.memberUids &&
+        isNonEmptyStr(data.name, 80) &&
+        isNonEmptyStr(data.variety, 60) &&
+        isNonNegNum(data.areaAcres) &&
+        isNonEmptyStr(data.plantedDate, 20) &&
+        data.stage in ['PLANTING', 'GROWING', 'FLOWERING', 'READY', 'HARVESTED'] &&
+        data.bunchCount is int && data.bunchCount >= 0 && data.bunchCount <= 1000000 &&
+        isOptStr(data, 'expectedHarvestDate', 20) &&
+        isOptStr(data, 'notes', 500) &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidInventoryItem(data) {
+      return isNonEmptyStr(data.ownerUid, 128) &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 12 &&
+        data.ownerUid in data.memberUids &&
+        isNonEmptyStr(data.name, 80) &&
+        data.category in ['HARVEST', 'INPUT'] &&
+        data.unit in ['BUNCHES', 'KG', 'BAGS', 'LITERS', 'PIECES'] &&
+        isNonNegNum(data.currentStock) &&
+        isNonNegNum(data.lowStockThreshold) &&
+        isNonNegNum(data.avgUnitCost) &&
+        isOptStr(data, 'notes', 500) &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidInventoryLog(data) {
+      return isNonEmptyStr(data.ownerUid, 128) &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 12 &&
+        data.ownerUid in data.memberUids &&
+        isNonEmptyStr(data.itemId, 128) &&
+        isNonEmptyStr(data.itemName, 80) &&
+        data.type in ['IN', 'OUT', 'HARVEST', 'SALE', 'SPOILAGE'] &&
+        isNonNegNum(data.quantity) &&
+        isNonNegNum(data.unitPrice) &&
+        isOptStr(data, 'reason', 300) &&
+        isNonEmptyStr(data.date, 20) &&
+        isNonEmptyStr(data.createdByUid, 128) &&
+        isValidTime(data.createdAt);
+    }
+
+    function isValidWorker(data) {
+      return isNonEmptyStr(data.ownerUid, 128) &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 12 &&
+        data.ownerUid in data.memberUids &&
+        isNonEmptyStr(data.name, 80) &&
+        isOptStr(data, 'phone', 30) &&
+        isNonEmptyStr(data.roleTitle, 60) &&
+        isNonNegNum(data.dailyWage) &&
+        data.active is bool &&
+        isOptStr(data, 'notes', 500) &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidAttendance(data) {
+      return isNonEmptyStr(data.ownerUid, 128) &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 12 &&
+        data.ownerUid in data.memberUids &&
+        isNonEmptyStr(data.workerId, 128) &&
+        isNonEmptyStr(data.workerName, 80) &&
+        isNonEmptyStr(data.date, 20) &&
+        data.status in ['PRESENT', 'HALF_DAY', 'ABSENT', 'LEAVE'] &&
+        isOptStr(data, 'task', 200) &&
+        isNonNegNum(data.overtimeHours) &&
+        isNonNegNum(data.advancePaid) &&
+        isNonNegNum(data.dailyWageSnapshot) &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidPayrollRun(data) {
+      return isNonEmptyStr(data.ownerUid, 128) &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 12 &&
+        data.ownerUid in data.memberUids &&
+        isNonEmptyStr(data.periodLabel, 80) &&
+        isNonEmptyStr(data.startDate, 20) &&
+        isNonEmptyStr(data.endDate, 20) &&
+        isNonNegNum(data.totalGross) &&
+        isNonNegNum(data.totalOvertime) &&
+        isNonNegNum(data.totalAdvances) &&
+        isNonNegNum(data.totalNet) &&
+        data.workerCount is int && data.workerCount >= 0 && data.workerCount <= 500 &&
+        data.status in ['DRAFT', 'APPROVED'] &&
+        data.breakdownLines is list && data.breakdownLines.size() <= 200 &&
+        (data.breakdownLines.size() == 0 || data.breakdownLines[0] is string) &&
+        isOptStr(data, 'notes', 500) &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidVehicle(data) {
+      return isNonEmptyStr(data.ownerUid, 128) &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 12 &&
+        data.ownerUid in data.memberUids &&
+        isNonEmptyStr(data.name, 60) &&
+        isNonEmptyStr(data.plateNumber, 30) &&
+        isNonNegNum(data.odometerKm) &&
+        isNonNegNum(data.nextServiceKm) &&
+        isOptStr(data, 'nextServiceDate', 20) &&
+        isOptStr(data, 'insuranceDueDate', 20) &&
+        isOptStr(data, 'fitnessDueDate', 20) &&
+        data.fuelType in ['DIESEL', 'PETROL', 'CNG'] &&
+        isOptStr(data, 'notes', 500) &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidVehicleLog(data) {
+      return isNonEmptyStr(data.ownerUid, 128) &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 12 &&
+        data.ownerUid in data.memberUids &&
+        isNonEmptyStr(data.vehicleId, 128) &&
+        isNonEmptyStr(data.vehicleName, 60) &&
+        data.type in ['FUEL', 'MAINTENANCE', 'ROUTE'] &&
+        isNonEmptyStr(data.date, 20) &&
+        isNonNegNum(data.odometerKm) &&
+        isNonNegNum(data.distanceKm) &&
+        isNonNegNum(data.fuelLiters) &&
+        isNonNegNum(data.costAmount) &&
+        isOptStr(data, 'origin', 100) &&
+        isOptStr(data, 'destination', 100) &&
+        isOptStr(data, 'driverName', 80) &&
+        isOptStr(data, 'loadSummary', 120) &&
+        isOptStr(data, 'serviceTitle', 120) &&
+        isOptStr(data, 'notes', 500) &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidLedgerEntry(data) {
+      return isNonEmptyStr(data.ownerUid, 128) &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 12 &&
+        data.ownerUid in data.memberUids &&
+        data.type in ['SALE', 'PURCHASE', 'EXPENSE'] &&
+        isNonEmptyStr(data.category, 60) &&
+        isNonEmptyStr(data.partyName, 100) &&
+        isNonEmptyStr(data.date, 20) &&
+        isNonNegNum(data.subtotal) &&
+        isNonNegNum(data.taxAmount) &&
+        isNonNegNum(data.totalAmount) &&
+        data.paymentStatus in ['PAID', 'CREDIT'] &&
+        isOptStr(data, 'linkedItemId', 128) &&
+        isOptStr(data, 'linkedItemName', 80) &&
+        isNonNegNum(data.quantity) &&
+        isOptStr(data, 'notes', 500) &&
+        isNonEmptyStr(data.createdByUid, 128) &&
+        isValidTime(data.createdAt) &&
+        isValidTime(data.updatedAt);
+    }
+
+    function isValidAuditLog(data) {
+      return isNonEmptyStr(data.ownerUid, 128) &&
+        data.memberUids is list && data.memberUids.size() >= 1 && data.memberUids.size() <= 12 &&
+        data.ownerUid in data.memberUids &&
+        isNonEmptyStr(data.actorUid, 128) &&
+        isNonEmptyStr(data.actorName, 80) &&
+        isNonEmptyStr(data.actorEmail, 120) &&
+        data.actorRole in ['OWNER', 'MANAGER'] &&
+        data.action in ['CREATE', 'UPDATE', 'DELETE', 'APPROVE', 'ROLE_CHANGE'] &&
+        isNonEmptyStr(data.module, 40) &&
+        isNonEmptyStr(data.targetId, 128) &&
+        isNonEmptyStr(data.summary, 200) &&
+        data.changes is string && data.changes.size() <= 600 &&
+        isValidTime(data.timestamp);
+    }
+
+    // ---- Root Farm Workspace ----
+    match /farms/{farmId} {
+      allow list: if isSignedIn() && (
+        request.auth.uid in resource.data.memberUids ||
+        (isVerifiedEmail() && userEmailLower() in resource.data.managerEmails)
+      );
+      allow get: if isSignedIn() && isValidId(farmId) && (
+        request.auth.uid in existing().memberUids ||
+        (isVerifiedEmail() && userEmailLower() in existing().managerEmails)
+      );
+      allow create: if isSignedIn() && isValidId(farmId) &&
+        incoming().keys().hasAll(['name', 'ownerUid', 'ownerEmail', 'ownerName', 'managerEmails', 'managerUids', 'memberUids', 'currency', 'defaultLanguage', 'lowStockThreshold', 'createdAt', 'updatedAt']) &&
+        incoming().keys().hasOnly(['name', 'ownerUid', 'ownerEmail', 'ownerName', 'managerEmails', 'managerUids', 'memberUids', 'currency', 'defaultLanguage', 'lowStockThreshold', 'createdAt', 'updatedAt']) &&
+        isValidFarm(incoming()) &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().memberUids.hasOnly([request.auth.uid]);
+
+      allow update: if isSignedIn() && isValidId(farmId) && isValidFarm(incoming()) &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().ownerEmail == existing().ownerEmail &&
+        incoming().currency == existing().currency &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Owner full settings & RBAC management
+          (existing().ownerUid == request.auth.uid &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'managerEmails', 'managerUids', 'memberUids', 'defaultLanguage', 'lowStockThreshold', 'updatedAt'])) ||
+          // Invited Manager joining workspace
+          (isVerifiedEmail() && userEmailLower() in existing().managerEmails &&
+            request.auth.uid in incoming().managerUids &&
+            request.auth.uid in incoming().memberUids &&
+            incoming().managerUids.hasAll(existing().managerUids) &&
+            incoming().memberUids.hasAll(existing().memberUids) &&
+            incoming().managerUids.size() <= existing().managerUids.size() + 1 &&
+            incoming().memberUids.size() <= existing().memberUids.size() + 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['managerUids', 'memberUids', 'updatedAt']))
+        );
+
+      allow delete: if isSignedIn() && isValidId(farmId) && existing().ownerUid == request.auth.uid;
+
+      // ---- Plots / Crops ----
+      match /plots/{plotId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(plotId) && (request.auth.uid in existing().memberUids || isFarmOwner(farmId));
+        allow create: if isSignedIn() && isValidId(plotId) &&
+          incoming().keys().hasAll(['ownerUid', 'memberUids', 'name', 'variety', 'areaAcres', 'plantedDate', 'stage', 'bunchCount', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['ownerUid', 'memberUids', 'name', 'variety', 'areaAcres', 'plantedDate', 'stage', 'bunchCount', 'expectedHarvestDate', 'notes', 'createdAt', 'updatedAt']) &&
+          isValidPlot(incoming()) &&
+          incoming().ownerUid == farmData(farmId).ownerUid &&
+          isFarmMember(farmId);
+        allow update: if isSignedIn() && isValidId(plotId) && isValidPlot(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          isFarmMember(farmId) &&
+          (
+            (isFarmOwner(farmId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'name', 'variety', 'areaAcres', 'plantedDate', 'stage', 'bunchCount', 'expectedHarvestDate', 'notes', 'updatedAt'])) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'variety', 'areaAcres', 'plantedDate', 'stage', 'bunchCount', 'expectedHarvestDate', 'notes', 'updatedAt'])
+          );
+        allow delete: if isSignedIn() && isValidId(plotId) && isFarmOwner(farmId);
+      }
+
+      // ---- Inventory Items ----
+      match /inventoryItems/{itemId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(itemId) && (request.auth.uid in existing().memberUids || isFarmOwner(farmId));
+        allow create: if isSignedIn() && isValidId(itemId) &&
+          incoming().keys().hasAll(['ownerUid', 'memberUids', 'name', 'category', 'unit', 'currentStock', 'lowStockThreshold', 'avgUnitCost', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['ownerUid', 'memberUids', 'name', 'category', 'unit', 'currentStock', 'lowStockThreshold', 'avgUnitCost', 'notes', 'createdAt', 'updatedAt']) &&
+          isValidInventoryItem(incoming()) &&
+          incoming().ownerUid == farmData(farmId).ownerUid &&
+          isFarmMember(farmId);
+        allow update: if isSignedIn() && isValidId(itemId) && isValidInventoryItem(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          isFarmMember(farmId) &&
+          (
+            (isFarmOwner(farmId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'name', 'category', 'unit', 'currentStock', 'lowStockThreshold', 'avgUnitCost', 'notes', 'updatedAt'])) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'unit', 'currentStock', 'lowStockThreshold', 'avgUnitCost', 'notes', 'updatedAt'])
+          );
+        allow delete: if isSignedIn() && isValidId(itemId) && isFarmOwner(farmId);
+      }
+
+      // ---- Inventory Logs ----
+      match /inventoryLogs/{logId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(logId) && (request.auth.uid in existing().memberUids || isFarmOwner(farmId));
+        allow create: if isSignedIn() && isValidId(logId) &&
+          incoming().keys().hasAll(['ownerUid', 'memberUids', 'itemId', 'itemName', 'type', 'quantity', 'unitPrice', 'date', 'createdByUid', 'createdAt']) &&
+          incoming().keys().hasOnly(['ownerUid', 'memberUids', 'itemId', 'itemName', 'type', 'quantity', 'unitPrice', 'reason', 'date', 'createdByUid', 'createdAt']) &&
+          isValidInventoryLog(incoming()) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().ownerUid == farmData(farmId).ownerUid &&
+          isFarmMember(farmId);
+        allow update: if isSignedIn() && isValidId(logId) && isValidInventoryLog(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          isFarmOwner(farmId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'reason']);
+        allow delete: if isSignedIn() && isValidId(logId) && isFarmOwner(farmId);
+      }
+
+      // ---- Workers ----
+      match /workers/{workerId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(workerId) && (request.auth.uid in existing().memberUids || isFarmOwner(farmId));
+        allow create: if isSignedIn() && isValidId(workerId) &&
+          incoming().keys().hasAll(['ownerUid', 'memberUids', 'name', 'roleTitle', 'dailyWage', 'active', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['ownerUid', 'memberUids', 'name', 'phone', 'roleTitle', 'dailyWage', 'active', 'notes', 'createdAt', 'updatedAt']) &&
+          isValidWorker(incoming()) &&
+          incoming().ownerUid == farmData(farmId).ownerUid &&
+          isFarmMember(farmId);
+        allow update: if isSignedIn() && isValidId(workerId) && isValidWorker(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          isFarmMember(farmId) &&
+          (
+            (isFarmOwner(farmId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'name', 'phone', 'roleTitle', 'dailyWage', 'active', 'notes', 'updatedAt'])) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'roleTitle', 'dailyWage', 'active', 'notes', 'updatedAt'])
+          );
+        allow delete: if isSignedIn() && isValidId(workerId) && isFarmOwner(farmId);
+      }
+
+      // ---- Daily Attendance ----
+      match /attendance/{attendanceId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(attendanceId) && (request.auth.uid in existing().memberUids || isFarmOwner(farmId));
+        allow create: if isSignedIn() && isValidId(attendanceId) &&
+          incoming().keys().hasAll(['ownerUid', 'memberUids', 'workerId', 'workerName', 'date', 'status', 'overtimeHours', 'advancePaid', 'dailyWageSnapshot', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['ownerUid', 'memberUids', 'workerId', 'workerName', 'date', 'status', 'task', 'overtimeHours', 'advancePaid', 'dailyWageSnapshot', 'createdAt', 'updatedAt']) &&
+          isValidAttendance(incoming()) &&
+          incoming().ownerUid == farmData(farmId).ownerUid &&
+          isFarmMember(farmId);
+        allow update: if isSignedIn() && isValidId(attendanceId) && isValidAttendance(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          isFarmMember(farmId) &&
+          (
+            (isFarmOwner(farmId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'workerName', 'status', 'task', 'overtimeHours', 'advancePaid', 'dailyWageSnapshot', 'updatedAt'])) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['workerName', 'status', 'task', 'overtimeHours', 'advancePaid', 'dailyWageSnapshot', 'updatedAt'])
+          );
+        allow delete: if isSignedIn() && isValidId(attendanceId) && isFarmOwner(farmId);
+      }
+
+      // ---- Payroll Runs ----
+      match /payrollRuns/{runId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(runId) && (request.auth.uid in existing().memberUids || isFarmOwner(farmId));
+        allow create: if isSignedIn() && isValidId(runId) &&
+          incoming().keys().hasAll(['ownerUid', 'memberUids', 'periodLabel', 'startDate', 'endDate', 'totalGross', 'totalOvertime', 'totalAdvances', 'totalNet', 'workerCount', 'status', 'breakdownLines', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['ownerUid', 'memberUids', 'periodLabel', 'startDate', 'endDate', 'totalGross', 'totalOvertime', 'totalAdvances', 'totalNet', 'workerCount', 'status', 'breakdownLines', 'notes', 'createdAt', 'updatedAt']) &&
+          isValidPayrollRun(incoming()) &&
+          incoming().ownerUid == farmData(farmId).ownerUid &&
+          isFarmMember(farmId) &&
+          (incoming().status == 'DRAFT' || isFarmOwner(farmId));
+        allow update: if isSignedIn() && isValidId(runId) && isValidPayrollRun(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          isFarmMember(farmId) &&
+          (
+            (isFarmOwner(farmId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'periodLabel', 'startDate', 'endDate', 'totalGross', 'totalOvertime', 'totalAdvances', 'totalNet', 'workerCount', 'status', 'breakdownLines', 'notes', 'updatedAt'])) ||
+            (existing().status == 'DRAFT' && incoming().status == 'DRAFT' &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['periodLabel', 'startDate', 'endDate', 'totalGross', 'totalOvertime', 'totalAdvances', 'totalNet', 'workerCount', 'breakdownLines', 'notes', 'updatedAt']))
+          );
+        allow delete: if isSignedIn() && isValidId(runId) && isFarmOwner(farmId);
+      }
+
+      // ---- Vehicles (Pickups) ----
+      match /vehicles/{vehicleId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(vehicleId) && (request.auth.uid in existing().memberUids || isFarmOwner(farmId));
+        allow create: if isSignedIn() && isValidId(vehicleId) &&
+          incoming().keys().hasAll(['ownerUid', 'memberUids', 'name', 'plateNumber', 'odometerKm', 'nextServiceKm', 'fuelType', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['ownerUid', 'memberUids', 'name', 'plateNumber', 'odometerKm', 'nextServiceKm', 'nextServiceDate', 'insuranceDueDate', 'fitnessDueDate', 'fuelType', 'notes', 'createdAt', 'updatedAt']) &&
+          isValidVehicle(incoming()) &&
+          incoming().ownerUid == farmData(farmId).ownerUid &&
+          isFarmMember(farmId);
+        allow update: if isSignedIn() && isValidId(vehicleId) && isValidVehicle(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          isFarmMember(farmId) &&
+          (
+            (isFarmOwner(farmId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'name', 'plateNumber', 'odometerKm', 'nextServiceKm', 'nextServiceDate', 'insuranceDueDate', 'fitnessDueDate', 'fuelType', 'notes', 'updatedAt'])) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['name', 'plateNumber', 'odometerKm', 'nextServiceKm', 'nextServiceDate', 'insuranceDueDate', 'fitnessDueDate', 'fuelType', 'notes', 'updatedAt'])
+          );
+        allow delete: if isSignedIn() && isValidId(vehicleId) && isFarmOwner(farmId);
+      }
+
+      // ---- Vehicle Logs (Fuel / Maintenance / Routes) ----
+      match /vehicleLogs/{logId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(logId) && (request.auth.uid in existing().memberUids || isFarmOwner(farmId));
+        allow create: if isSignedIn() && isValidId(logId) &&
+          incoming().keys().hasAll(['ownerUid', 'memberUids', 'vehicleId', 'vehicleName', 'type', 'date', 'odometerKm', 'distanceKm', 'fuelLiters', 'costAmount', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['ownerUid', 'memberUids', 'vehicleId', 'vehicleName', 'type', 'date', 'odometerKm', 'distanceKm', 'fuelLiters', 'costAmount', 'origin', 'destination', 'driverName', 'loadSummary', 'serviceTitle', 'notes', 'createdAt', 'updatedAt']) &&
+          isValidVehicleLog(incoming()) &&
+          incoming().ownerUid == farmData(farmId).ownerUid &&
+          isFarmMember(farmId);
+        allow update: if isSignedIn() && isValidId(logId) && isValidVehicleLog(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          isFarmMember(farmId) &&
+          (
+            (isFarmOwner(farmId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'date', 'odometerKm', 'distanceKm', 'fuelLiters', 'costAmount', 'origin', 'destination', 'driverName', 'loadSummary', 'serviceTitle', 'notes', 'updatedAt'])) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['date', 'odometerKm', 'distanceKm', 'fuelLiters', 'costAmount', 'origin', 'destination', 'driverName', 'loadSummary', 'serviceTitle', 'notes', 'updatedAt'])
+          );
+        allow delete: if isSignedIn() && isValidId(logId) && isFarmOwner(farmId);
+      }
+
+      // ---- Accounting Ledger (Sales, Purchases, Expenses) ----
+      match /ledgerEntries/{entryId} {
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+        allow get: if isSignedIn() && isValidId(entryId) && (request.auth.uid in existing().memberUids || isFarmOwner(farmId));
+        allow create: if isSignedIn() && isValidId(entryId) &&
+          incoming().keys().hasAll(['ownerUid', 'memberUids', 'type', 'category', 'partyName', 'date', 'subtotal', 'taxAmount', 'totalAmount', 'paymentStatus', 'quantity', 'createdByUid', 'createdAt', 'updatedAt']) &&
+          incoming().keys().hasOnly(['ownerUid', 'memberUids', 'type', 'category', 'partyName', 'date', 'subtotal', 'taxAmount', 'totalAmount', 'paymentStatus', 'linkedItemId', 'linkedItemName', 'quantity', 'notes', 'createdByUid', 'createdAt', 'updatedAt']) &&
+          isValidLedgerEntry(incoming()) &&
+          incoming().createdByUid == request.auth.uid &&
+          incoming().ownerUid == farmData(farmId).ownerUid &&
+          isFarmMember(farmId);
+        allow update: if isSignedIn() && isValidId(entryId) && isValidLedgerEntry(incoming()) &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdByUid == existing().createdByUid &&
+          incoming().createdAt == existing().createdAt &&
+          isFarmMember(farmId) &&
+          (
+            (isFarmOwner(farmId) && incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'type', 'category', 'partyName', 'date', 'subtotal', 'taxAmount', 'totalAmount', 'paymentStatus', 'linkedItemId', 'linkedItemName', 'quantity', 'notes', 'updatedAt'])) ||
+            incoming().diff(existing()).affectedKeys().hasOnly(['category', 'partyName', 'date', 'subtotal', 'taxAmount', 'totalAmount', 'paymentStatus', 'notes', 'updatedAt'])
+          );
+        // Managers cannot delete posted financial entries
+        allow delete: if isSignedIn() && isValidId(entryId) && isFarmOwner(farmId);
+      }
+
+      // ---- Immutable Append-Only Audit Log ----
+      match /auditLogs/{logId} {
+        allow list: if isSignedIn() && (
+          resource.data.ownerUid == request.auth.uid ||
+          resource.data.actorUid == request.auth.uid
+        );
+        allow get: if isSignedIn() && isValidId(logId) && (
+          existing().ownerUid == request.auth.uid ||
+          existing().actorUid == request.auth.uid
+        );
+        allow create: if isSignedIn() && isValidId(logId) &&
+          incoming().keys().hasAll(['ownerUid', 'memberUids', 'actorUid', 'actorName', 'actorEmail', 'actorRole', 'action', 'module', 'targetId', 'summary', 'changes', 'timestamp']) &&
+          incoming().keys().hasOnly(['ownerUid', 'memberUids', 'actorUid', 'actorName', 'actorEmail', 'actorRole', 'action', 'module', 'targetId', 'summary', 'changes', 'timestamp']) &&
+          isValidAuditLog(incoming()) &&
+          incoming().actorUid == request.auth.uid &&
+          incoming().ownerUid == farmData(farmId).ownerUid &&
+          isFarmMember(farmId) &&
+          (
+            (incoming().actorRole == 'OWNER' && farmData(farmId).ownerUid == request.auth.uid) ||
+            (incoming().actorRole == 'MANAGER' && request.auth.uid in farmData(farmId).managerUids)
+          );
+        // Audit trail is strictly append-only; never editable or deletable
+        allow update, delete: if false;
+      }
+    }
+  }
+}

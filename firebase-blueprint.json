@@ -1,0 +1,281 @@
+{
+  "entities": {
+    "Farm": {
+      "title": "Farm",
+      "description": "Shared farm workspace with Owner and invited Manager access control.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "ownerUid": { "type": "string" },
+        "ownerEmail": { "type": "string" },
+        "ownerName": { "type": "string" },
+        "managerEmails": { "type": "array" },
+        "managerUids": { "type": "array" },
+        "memberUids": { "type": "array" },
+        "currency": { "type": "string", "enum": ["INR"] },
+        "defaultLanguage": { "type": "string", "enum": ["en", "ml"] },
+        "lowStockThreshold": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["name", "ownerUid", "ownerEmail", "ownerName", "managerEmails", "managerUids", "memberUids", "currency", "defaultLanguage", "lowStockThreshold", "createdAt", "updatedAt"]
+    },
+    "CropPlot": {
+      "title": "CropPlot",
+      "description": "Banana crop plot or batch with growth stage and harvest tracking.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "name": { "type": "string" },
+        "variety": { "type": "string" },
+        "areaAcres": { "type": "number" },
+        "plantedDate": { "type": "string" },
+        "stage": { "type": "string", "enum": ["PLANTING", "GROWING", "FLOWERING", "READY", "HARVESTED"] },
+        "bunchCount": { "type": "integer" },
+        "expectedHarvestDate": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "memberUids", "name", "variety", "areaAcres", "plantedDate", "stage", "bunchCount", "createdAt", "updatedAt"]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Daily inventory SKU for banana harvest stock or farm inputs.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "name": { "type": "string" },
+        "category": { "type": "string", "enum": ["HARVEST", "INPUT"] },
+        "unit": { "type": "string", "enum": ["BUNCHES", "KG", "BAGS", "LITERS", "PIECES"] },
+        "currentStock": { "type": "number" },
+        "lowStockThreshold": { "type": "number" },
+        "avgUnitCost": { "type": "number" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "memberUids", "name", "category", "unit", "currentStock", "lowStockThreshold", "avgUnitCost", "createdAt", "updatedAt"]
+    },
+    "InventoryLog": {
+      "title": "InventoryLog",
+      "description": "Stock movement record for harvest, purchase, sale, usage, or spoilage.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "itemId": { "type": "string" },
+        "itemName": { "type": "string" },
+        "type": { "type": "string", "enum": ["IN", "OUT", "HARVEST", "SALE", "SPOILAGE"] },
+        "quantity": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "reason": { "type": "string" },
+        "date": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "memberUids", "itemId", "itemName", "type", "quantity", "unitPrice", "date", "createdByUid", "createdAt"]
+    },
+    "Worker": {
+      "title": "Worker",
+      "description": "Farm worker profile with daily wage rate and role.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "name": { "type": "string" },
+        "phone": { "type": "string" },
+        "roleTitle": { "type": "string" },
+        "dailyWage": { "type": "number" },
+        "active": { "type": "boolean" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "memberUids", "name", "roleTitle", "dailyWage", "active", "createdAt", "updatedAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily worker attendance status, assigned task, overtime, and advance.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "workerId": { "type": "string" },
+        "workerName": { "type": "string" },
+        "date": { "type": "string" },
+        "status": { "type": "string", "enum": ["PRESENT", "HALF_DAY", "ABSENT", "LEAVE"] },
+        "task": { "type": "string" },
+        "overtimeHours": { "type": "number" },
+        "advancePaid": { "type": "number" },
+        "dailyWageSnapshot": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "memberUids", "workerId", "workerName", "date", "status", "overtimeHours", "advancePaid", "dailyWageSnapshot", "createdAt", "updatedAt"]
+    },
+    "PayrollRun": {
+      "title": "PayrollRun",
+      "description": "Weekly or monthly payroll calculation posted into farm expenses on approval.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "periodLabel": { "type": "string" },
+        "startDate": { "type": "string" },
+        "endDate": { "type": "string" },
+        "totalGross": { "type": "number" },
+        "totalOvertime": { "type": "number" },
+        "totalAdvances": { "type": "number" },
+        "totalNet": { "type": "number" },
+        "workerCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["DRAFT", "APPROVED"] },
+        "breakdownLines": { "type": "array" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "memberUids", "periodLabel", "startDate", "endDate", "totalGross", "totalOvertime", "totalAdvances", "totalNet", "workerCount", "status", "breakdownLines", "createdAt", "updatedAt"]
+    },
+    "Vehicle": {
+      "title": "Vehicle",
+      "description": "Farm pickup vehicle with odometer and maintenance due dates.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "name": { "type": "string" },
+        "plateNumber": { "type": "string" },
+        "odometerKm": { "type": "number" },
+        "nextServiceKm": { "type": "number" },
+        "nextServiceDate": { "type": "string" },
+        "insuranceDueDate": { "type": "string" },
+        "fitnessDueDate": { "type": "string" },
+        "fuelType": { "type": "string", "enum": ["DIESEL", "PETROL", "CNG"] },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "memberUids", "name", "plateNumber", "odometerKm", "nextServiceKm", "fuelType", "createdAt", "updatedAt"]
+    },
+    "VehicleLog": {
+      "title": "VehicleLog",
+      "description": "Fuel fill-up, maintenance record, or daily route trip log for a pickup.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "vehicleId": { "type": "string" },
+        "vehicleName": { "type": "string" },
+        "type": { "type": "string", "enum": ["FUEL", "MAINTENANCE", "ROUTE"] },
+        "date": { "type": "string" },
+        "odometerKm": { "type": "number" },
+        "distanceKm": { "type": "number" },
+        "fuelLiters": { "type": "number" },
+        "costAmount": { "type": "number" },
+        "origin": { "type": "string" },
+        "destination": { "type": "string" },
+        "driverName": { "type": "string" },
+        "loadSummary": { "type": "string" },
+        "serviceTitle": { "type": "string" },
+        "notes": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "memberUids", "vehicleId", "vehicleName", "type", "date", "odometerKm", "distanceKm", "fuelLiters", "costAmount", "createdAt", "updatedAt"]
+    },
+    "LedgerEntry": {
+      "title": "LedgerEntry",
+      "description": "Sales, purchase, or expense accounting entry with simple optional tax.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "type": { "type": "string", "enum": ["SALE", "PURCHASE", "EXPENSE"] },
+        "category": { "type": "string" },
+        "partyName": { "type": "string" },
+        "date": { "type": "string" },
+        "subtotal": { "type": "number" },
+        "taxAmount": { "type": "number" },
+        "totalAmount": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["PAID", "CREDIT"] },
+        "linkedItemId": { "type": "string" },
+        "linkedItemName": { "type": "string" },
+        "quantity": { "type": "number" },
+        "notes": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerUid", "memberUids", "type", "category", "partyName", "date", "subtotal", "taxAmount", "totalAmount", "paymentStatus", "quantity", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable append-only audit trail entry recording every user action.",
+      "type": "object",
+      "properties": {
+        "ownerUid": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorEmail": { "type": "string" },
+        "actorRole": { "type": "string", "enum": ["OWNER", "MANAGER"] },
+        "action": { "type": "string", "enum": ["CREATE", "UPDATE", "DELETE", "APPROVE", "ROLE_CHANGE"] },
+        "module": { "type": "string" },
+        "targetId": { "type": "string" },
+        "summary": { "type": "string" },
+        "changes": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time", "description": "FieldValue.serverTimestamp()" }
+      },
+      "required": ["ownerUid", "memberUids", "actorUid", "actorName", "actorEmail", "actorRole", "action", "module", "targetId", "summary", "changes", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/farms/{farmId}": {
+      "schema": { "$ref": "#/entities/Farm" },
+      "description": "Root farm workspace document with Owner and Manager RBAC lists."
+    },
+    "/farms/{farmId}/plots/{plotId}": {
+      "schema": { "$ref": "#/entities/CropPlot" },
+      "description": "Banana crop plots and batches."
+    },
+    "/farms/{farmId}/inventoryItems/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Daily inventory items for harvest and farm inputs."
+    },
+    "/farms/{farmId}/inventoryLogs/{logId}": {
+      "schema": { "$ref": "#/entities/InventoryLog" },
+      "description": "Inventory movement history."
+    },
+    "/farms/{farmId}/workers/{workerId}": {
+      "schema": { "$ref": "#/entities/Worker" },
+      "description": "Worker roster and daily wage profiles."
+    },
+    "/farms/{farmId}/attendance/{attendanceId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily attendance records keyed by date_workerId."
+    },
+    "/farms/{farmId}/payrollRuns/{runId}": {
+      "schema": { "$ref": "#/entities/PayrollRun" },
+      "description": "Calculated payroll runs."
+    },
+    "/farms/{farmId}/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/Vehicle" },
+      "description": "Farm pickup trucks."
+    },
+    "/farms/{farmId}/vehicleLogs/{logId}": {
+      "schema": { "$ref": "#/entities/VehicleLog" },
+      "description": "Fuel, maintenance, and route logs."
+    },
+    "/farms/{farmId}/ledgerEntries/{entryId}": {
+      "schema": { "$ref": "#/entities/LedgerEntry" },
+      "description": "Sales, purchases, and expenses accounting ledger."
+    },
+    "/farms/{farmId}/auditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Append-only immutable audit log entries."
+    }
+  }
+}

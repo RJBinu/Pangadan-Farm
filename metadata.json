@@ -1,0 +1,6 @@
+{
+  "name": "Pangadan Farm",
+  "description": "Bilingual (English and Malayalam) banana farm management, inventory, worker payroll, pickup fleet, INR accounting, reports, and audit trail app with Owner and Manager roles.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
