@@ -255,7 +255,8 @@ fun AuthScreen(
                         },
                         onAuthError = { msg ->
                             isLoading = false
-                            Log.w("AuthScreen", "Google Sign-In uncompleted: $msg")
+                            errorMsg = msg
+                            Log.w("AuthScreen", "Google Sign-In error: $msg")
                         },
                         onAuthCancelled = {
                             isLoading = false

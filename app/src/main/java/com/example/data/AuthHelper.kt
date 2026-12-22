@@ -123,56 +123,23 @@ fun onGoogleSignInClicked(
         return
     }
     val clientId = getWebClientId(context)
+    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+    val request = GetCredentialRequest.Builder()
+        .addCredentialOption(signInOption)
+        .build()
 
     scope.launch {
         try {
-            // First attempt with GetSignInWithGoogleOption
-            val primaryOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-            val primaryRequest = GetCredentialRequest.Builder()
-                .addCredentialOption(primaryOption)
-                .build()
-
-            val primaryResult = try {
-                credentialManager.getCredential(activity, primaryRequest).credential
-            } catch (e: GetCredentialCancellationException) {
-                Log.w("Auth", "Primary sign-in option dismissed: ${e.message}. Trying standard GoogleIdOption fallback...")
-                null
-            }
-
-            if (primaryResult != null) {
-                val user = authenticateWithCredential(primaryResult)
-                if (user != null) {
-                    onAuthSuccess()
-                    return@launch
-                }
-            }
-
-            // Fallback attempt with GetGoogleIdOption if primary was cancelled by Play Services
-            val fallbackOption = GetGoogleIdOption.Builder()
-                .setFilterByAuthorizedAccounts(false)
-                .setServerClientId(clientId)
-                .setAutoSelectEnabled(false)
-                .build()
-            val fallbackRequest = GetCredentialRequest.Builder()
-                .addCredentialOption(fallbackOption)
-                .build()
-
-            val fallbackCred = try {
-                credentialManager.getCredential(activity, fallbackRequest).credential
-            } catch (e: GetCredentialCancellationException) {
-                Log.w("Auth", "Google Sign-In dismissed by user: ${e.message}")
-                onAuthCancelled()
-                return@launch
-            }
-
-            val fallbackUser = authenticateWithCredential(fallbackCred)
-            if (fallbackUser != null) {
+            val cred = credentialManager.getCredential(activity, request).credential
+            if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
-                onAuthCancelled()
+                onAuthError("Unexpected credential type returned: ${cred.type}")
             }
         } catch (e: GetCredentialCancellationException) {
-            Log.w("Auth", "Google Sign-In cancelled: ${e.message}")
+            Log.w("Auth", "Google Sign-In flow cancelled or dismissed: ${e.message}", e)
             onAuthCancelled()
         } catch (e: CancellationException) {
             throw e
