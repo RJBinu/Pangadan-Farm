@@ -43,6 +43,15 @@ fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     awaitClose { removeAuthStateListener(listener) }
 }
 
+private fun getWebClientId(context: Context): String? {
+    val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+    if (resId != 0) {
+        val str = context.getString(resId)
+        if (str.isNotBlank()) return str
+    }
+    return "980985118726-4jrgudg0p6t2is1i8ibkibpk1pufirkb.apps.googleusercontent.com"
+}
+
 fun attemptAutoSignIn(
     context: Context,
     credentialManager: CredentialManager,
@@ -58,9 +67,7 @@ fun attemptAutoSignIn(
         onUnauthenticated()
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = getWebClientId(context) ?: run {
         onUnauthenticated()
         return
     }
@@ -102,9 +109,7 @@ fun onGoogleSignInClicked(
         onAuthError("Unable to launch Google Sign-In without an Activity context.")
         return
     }
-    val clientId = try {
-        context.getString(R.string.default_web_client_id)
-    } catch (_: Exception) {
+    val clientId = getWebClientId(context) ?: run {
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found.")
         return
     }
