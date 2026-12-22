@@ -91,23 +91,34 @@ jobs:
           }
           EOF
           fi
+          if ! grep -qi "ea65c68f0934328aefd52f7a8c7ccc9cc3f969b7" app/google-services.json; then
+            echo "ERROR: app/google-services.json is missing registered SHA-1 ea65c68f0934328aefd52f7a8c7ccc9cc3f969b7" >&2
+            exit 1
+          fi
 
       - name: Restore fixed debug keystore
         env:
           DEBUG_KEYSTORE_SECRET: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           mkdir -p ~/.android
-          if [ -n "$DEBUG_KEYSTORE_SECRET" ]; then
-            printf '%s' "$DEBUG_KEYSTORE_SECRET" | tr -d '\r\n ' | base64 --decode > debug.keystore
-          elif [ -f debug.keystore.base64 ]; then
+          if [ -f debug.keystore.base64 ]; then
+            echo "Restoring debug.keystore from committed debug.keystore.base64."
             tr -d '\r\n ' < debug.keystore.base64 | base64 --decode > debug.keystore
+          elif [ -n "$DEBUG_KEYSTORE_SECRET" ]; then
+            echo "Restoring debug.keystore from DEBUG_KEYSTORE_BASE64 secret."
+            printf '%s' "$DEBUG_KEYSTORE_SECRET" | tr -d '\r\n ' | base64 --decode > debug.keystore
           else
             echo "Missing debug.keystore.base64 and DEBUG_KEYSTORE_BASE64 secret" >&2
             exit 1
           fi
           cp debug.keystore ~/.android/debug.keystore
-          echo "Verified debug keystore SHA-1 fingerprint:"
-          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1|SHA256"
+          EXPECTED_SHA1="EA:65:C6:8F:09:34:32:8A:EF:D5:2F:7A:8C:7C:CC:9C:C3:F9:69:B7"
+          ACTUAL_SHA1=$(keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -m1 "SHA1:" | sed 's/.*SHA1:[[:space:]]*//')
+          echo "Debug keystore SHA-1: $ACTUAL_SHA1"
+          if [ "$ACTUAL_SHA1" != "$EXPECTED_SHA1" ]; then
+            echo "ERROR: Keystore SHA-1 ($ACTUAL_SHA1) does not match Firebase registered SHA-1 ($EXPECTED_SHA1)." >&2
+            exit 1
+          fi
 
       - name: Build Debug APK
         run: >
@@ -116,6 +127,18 @@ jobs:
           -PversionName=1.0.${{ github.run_number }}
           --no-daemon
           --stacktrace
+
+      - name: Verify APK signing fingerprint
+        run: |
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            CERT_OUTPUT=$("$APKSIGNER" verify --print-certs "app/build/outputs/apk/debug/app-debug.apk")
+            echo "$CERT_OUTPUT"
+            if ! echo "$CERT_OUTPUT" | grep -qi "ea65c68f0934328aefd52f7a8c7ccc9cc3f969b7"; then
+              echo "ERROR: Built APK SHA-1 does not match Firebase registered SHA-1!" >&2
+              exit 1
+            fi
+          fi
 
       - name: Rename APK with version after space
         run: |
