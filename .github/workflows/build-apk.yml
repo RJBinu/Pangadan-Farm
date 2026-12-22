@@ -35,12 +35,12 @@ jobs:
         run: |
           mkdir -p app
           if [ -f "app/google-services.json" ]; then
-            echo "Found app/google-services.json."
+            echo "Found existing app/google-services.json."
           elif [ -n "$GOOGLE_SERVICES_SECRET" ]; then
             echo "Restoring app/google-services.json from GitHub secret."
             printf '%s' "$GOOGLE_SERVICES_SECRET" > app/google-services.json
           else
-            echo "Creating fallback google-services.json for CI compilation."
+            echo "Creating complete google-services.json with registered Android and Web client IDs."
             cat << 'EOF' > app/google-services.json
           {
             "project_info": {
@@ -58,6 +58,14 @@ jobs:
                 },
                 "oauth_client": [
                   {
+                    "client_id": "980985118726-6c740fvo16h2i9ekhg2dc13v8u349fnd.apps.googleusercontent.com",
+                    "client_type": 1,
+                    "android_info": {
+                      "package_name": "com.aistudio.pangadanfarm.kvrpzm",
+                      "certificate_hash": "ea65c68f0934328aefd52f7a8c7ccc9cc3f969b7"
+                    }
+                  },
+                  {
                     "client_id": "980985118726-4jrgudg0p6t2is1i8ibkibpk1pufirkb.apps.googleusercontent.com",
                     "client_type": 3
                   }
@@ -66,7 +74,17 @@ jobs:
                   {
                     "current_key": "AIzaSyBO_1rBVKsg7BhFy8hY8Nm5npdDe7PGvwg"
                   }
-                ]
+                ],
+                "services": {
+                  "appinvite_service": {
+                    "other_platform_oauth_client": [
+                      {
+                        "client_id": "980985118726-4jrgudg0p6t2is1i8ibkibpk1pufirkb.apps.googleusercontent.com",
+                        "client_type": 3
+                      }
+                    ]
+                  }
+                }
               }
             ],
             "configuration_version": "1"
@@ -88,6 +106,8 @@ jobs:
             exit 1
           fi
           cp debug.keystore ~/.android/debug.keystore
+          echo "Verified debug keystore SHA-1 fingerprint:"
+          keytool -list -v -keystore debug.keystore -storepass android -alias androiddebugkey | grep -E "SHA1|SHA256"
 
       - name: Build Debug APK
         run: >

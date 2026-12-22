@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.util.Log
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -254,7 +255,7 @@ fun AuthScreen(
                         },
                         onAuthError = { msg ->
                             isLoading = false
-                            errorMsg = msg
+                            Log.w("AuthScreen", "Google Sign-In uncompleted: $msg")
                         },
                         onAuthCancelled = {
                             isLoading = false
